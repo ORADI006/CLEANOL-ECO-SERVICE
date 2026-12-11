@@ -443,9 +443,9 @@ export async function permanentlyDeleteClient(fd: FormData) {
   const session = await requireRole(["super_admin"]);
   const id = String(fd.get("client_id") ?? "");
   if (!id || id === session.userId) return;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const serviceKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!serviceKey || !supabaseUrl) throw new Error("La suppression définitive nécessite la clé serveur SUPABASE_SERVICE_ROLE_KEY dans les variables d’environnement.");
+  if (!serviceKey || !supabaseUrl) throw new Error("La suppression définitive nécessite SUPABASE_SECRET_KEY (clé secrète Supabase) dans les variables d’environnement.");
   const { createClient: createAdminClient } = await import("@supabase/supabase-js");
   const admin = createAdminClient(supabaseUrl, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const sessionClient = await createClient();
