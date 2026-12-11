@@ -392,3 +392,82 @@ export async function createVehicle(fd: FormData) {
   if (!error) await supabase.from("audit_logs").insert({ table_name: "vehicles", action: "create", actor_id: session.userId, new_data: { code } });
   revalidatePath("/admin/tricycles");
 }
+
+export async function updateClientDetails(fd: FormData) {
+  const session = await requireRole(["admin"]);
+  const supabase = await createClient();
+  const id = String(fd.get("id") ?? "");
+  const fullName = String(fd.get("full_name") ?? "").trim();
+  const phone = String(fd.get("phone") ?? "").trim();
+  if (!id || fullName.length < 2) return;
+  const { error } = await supabase.from("profiles").update({ full_name: fullName, phone: phone || null }).eq("id", id).eq("role", "customer");
+  if (!error) await supabase.from("audit_logs").insert({ table_name: "profiles", record_id: id, action: "client_details_updated", actor_id: session.userId, new_data: { full_name: fullName, phone } });
+  revalidatePath("/admin/clients");
+}
+
+export async function createPlotAdmin(fd: FormData) {
+  const session = await requireRole(["admin", "manager"]);
+  const supabase = await createClient();
+  const ownerId = String(fd.get("owner_id") ?? "");
+  const reference = String(fd.get("reference") ?? "").trim();
+  const address = String(fd.get("address") ?? "").trim();
+  if (!ownerId || reference.length < 1 || address.length < 3) return;
+  const { error } = await supabase.from("plots").insert({
+    owner_id: ownerId, reference, address,
+    neighborhood: String(fd.get("neighborhood") ?? "") || null,
+    commune: String(fd.get("commune") ?? "") || null,
+    plot_type: String(fd.get("plot_type") ?? "household"),
+    service_status: String(fd.get("service_status") ?? "pending"),
+    access_instructions: String(fd.get("access_instructions") ?? "") || null,
+  });
+  if (!error) await supabase.from("audit_logs").insert({ table_name: "plots", action: "create", actor_id: session.userId, new_data: { owner_id: ownerId, reference, address } });
+  revalidatePath("/admin/clients");
+}
+
+
+export async function setClientActiveStatus(fd: FormData) {
+  const session = await requireRole(["admin"]);
+  const supabase = await createClient();
+  const id = String(fd.get("client_id") ?? "");
+  const active = String(fd.get("active") ?? "") === "true";
+  if (!id || id === session.userId) return;
+  const { error } = await supabase.from("profiles").update({ is_active: active }).eq("id", id).eq("role", "customer");
+  if (!error) await supabase.from("audit_logs").insert({
+    table_name: "profiles", record_id: id, action: active ? "client_reactivated" : "client_deactivated",
+    actor_id: session.userId, new_data: { is_active: active },
+  });
+  revalidatePath("/admin/clients");
+}
+
+export async function permanentlyDeleteClient(fd: FormData) {
+  const session = await requireRole(["super_admin"]);
+  const id = String(fd.get("client_id") ?? "");
+  if (!id || id === session.userId) return;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!serviceKey || !supabaseUrl) throw new Error("La suppression définitive nécessite la clé serveur SUPABASE_SERVICE_ROLE_KEY dans les variables d’environnement.");
+  const { createClient: createAdminClient } = await import("@supabase/supabase-js");
+  const admin = createAdminClient(supabaseUrl, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const sessionClient = await createClient();
+  const { data: client } = await sessionClient.from("profiles").select("id, full_name, role").eq("id", id).eq("role", "customer").maybeSingle();
+  if (!client) return;
+
+  const checks = await Promise.all([
+    sessionClient.from("collections").select("id", { count: "exact", head: true }).eq("customer_id", id),
+    sessionClient.from("payments").select("id", { count: "exact", head: true }).eq("customer_id", id),
+    sessionClient.from("subscriptions").select("id", { count: "exact", head: true }).eq("customer_id", id),
+    sessionClient.from("complaints").select("id", { count: "exact", head: true }).eq("customer_id", id),
+    sessionClient.from("plots").select("id", { count: "exact", head: true }).eq("owner_id", id),
+  ]);
+  if (checks.some((result) => result.error || (result.count ?? 0) > 0)) {
+    throw new Error("Suppression définitive refusée : ce client possède un historique de collectes, paiements, abonnements, réclamations ou parcelles. Désactivez plutôt son compte pour préserver les archives.");
+  }
+
+  await sessionClient.from("audit_logs").insert({
+    table_name: "profiles", record_id: id, action: "client_permanently_deleted",
+    actor_id: session.userId, old_data: { full_name: client.full_name, role: client.role },
+  });
+  const { error } = await admin.auth.admin.deleteUser(id);
+  if (error) throw new Error("La suppression définitive a échoué : " + error.message);
+  revalidatePath("/admin/clients");
+}
