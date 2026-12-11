@@ -26,7 +26,7 @@ export default async function UtilisateursPage() {
             <ActionForm key="f" action={updateUserRole} submitLabel="Enregistrer" className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="id" value={u.id} />
               <select name="role" defaultValue={u.role} className={`${inputCls} !w-auto !py-1.5`}>
-                {(Object.keys(roleLabels) as Role[]).map((r) => (
+                {(Object.keys(roleLabels) as Role[]).filter((r) => session.profile.role === "super_admin" || r !== "super_admin").map((r) => (
                   <option key={r} value={r} className="text-black">{roleLabels[r]}</option>
                 ))}
               </select>

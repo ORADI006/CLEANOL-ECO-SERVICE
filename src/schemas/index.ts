@@ -71,6 +71,6 @@ export const complaintSchema = z.object({
 
 export const roleSchema = z.object({
   id: uuid,
-  role: z.enum(["admin", "manager", "agent", "accountant", "customer"]),
+  role: z.enum(["super_admin", "admin", "manager", "agent", "accountant", "customer"]),
   is_active: z.enum(["true", "false"]).transform((v) => v === "true"),
 });

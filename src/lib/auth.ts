@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 
-export type Role = "admin" | "manager" | "agent" | "accountant" | "customer";
+export type Role = "super_admin" | "admin" | "manager" | "agent" | "accountant" | "customer";
 
 export const roleLabels: Record<Role, string> = {
+  super_admin: "Super administrateur",
   admin: "Administrateur",
   manager: "Gestionnaire",
   agent: "Agent de collecte",
@@ -11,7 +12,7 @@ export const roleLabels: Record<Role, string> = {
   customer: "Client",
 };
 
-export const STAFF_ROLES: Role[] = ["admin", "manager", "accountant"];
+export const STAFF_ROLES: Role[] = ["super_admin", "admin", "manager", "accountant"];
 
 export function homeFor(role: Role): string {
   if (role === "customer") return "/espace-client";
@@ -50,7 +51,7 @@ export async function requireRole(roles: Role[]): Promise<Session> {
   const session = await getSession();
   if (!session) redirect("/connexion");
   if (!session.profile.is_active) redirect("/connexion?erreur=inactif");
-  if (!roles.includes(session.profile.role)) {
+  if (session.profile.role !== "super_admin" && !roles.includes(session.profile.role)) {
     redirect(homeFor(session.profile.role));
   }
   return session;
